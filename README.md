@@ -1,5 +1,7 @@
 # piiguard-rs
 
+> **Stack note:** Focused Rust library/CLI for PII detection and reversible pseudonymization on gateway hot paths; pairs with [litellm-rs](https://github.com/majiayu000/litellm-rs).
+
 面向 LLM 网关热路径的 PII 检测与可逆脱敏 Rust 库 + CLI（v0.1，尚未发布到 crates.io）。
 
 - **低误报**：正则只负责找候选，再过校验位（Luhn、IBAN mod-97、GB 11643、GB 32100）、号段/日期/区划码校验，以及命中前 32 个字符内的上下文词加分。
