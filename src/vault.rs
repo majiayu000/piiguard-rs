@@ -80,6 +80,11 @@ impl Vault {
     }
 
     fn insert(&mut self, e: VaultEntry) {
+        self.index_entry(&e, self.entries.len());
+        self.entries.push(e);
+    }
+
+    fn index_entry(&mut self, e: &VaultEntry, i: usize) {
         let n = e
             .placeholder
             .strip_suffix('>')
@@ -89,19 +94,20 @@ impl Vault {
         let counter = self.counters.entry(e.entity.clone()).or_insert(0);
         *counter = (*counter).max(n);
         self.max_placeholder_len = self.max_placeholder_len.max(e.placeholder.len());
-        let i = self.entries.len();
         self.by_value.insert((e.entity.clone(), e.value.clone()), i);
         self.by_placeholder.insert(e.placeholder.clone(), i);
-        self.entries.push(e);
     }
 }
 
 impl From<Vec<VaultEntry>> for Vault {
     fn from(entries: Vec<VaultEntry>) -> Self {
         let mut v = Vault::new();
-        for e in entries {
-            v.insert(e);
+        // Build the indices in the existing order, then take ownership of
+        // the original entry buffer rather than growing a second vector.
+        for (i, e) in entries.iter().enumerate() {
+            v.index_entry(e, i);
         }
+        v.entries = entries;
         v
     }
 }
