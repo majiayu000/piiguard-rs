@@ -20,8 +20,15 @@ impl<'a> StreamRestorer<'a> {
     /// 喂入一个 chunk，返回可以安全输出的已还原文本。
     /// 所有 `push` 的输出拼上 `finish` 的输出，等于对完整文本调用 `restore`。
     pub fn push(&mut self, chunk: &str) -> String {
+        // With no held prefix, restore directly from the borrowed chunk,
+        // copying only the suffix that must be held for the next call.
+        if self.pending.is_empty() {
+            let hold = self.hold_from(chunk);
+            self.pending.push_str(&chunk[hold..]);
+            return restore(&chunk[..hold], self.vault);
+        }
         self.pending.push_str(chunk);
-        let hold = self.hold_from();
+        let hold = self.hold_from(&self.pending);
         let tail = self.pending.split_off(hold);
         let out = restore(&self.pending, self.vault);
         self.pending = tail;
@@ -34,8 +41,7 @@ impl<'a> StreamRestorer<'a> {
     }
 
     /// 需要扣住的起点：最后一个 `<` 起的尾巴恰好是某个已知占位符的真前缀时才扣住。
-    fn hold_from(&self) -> usize {
-        let p = &self.pending;
+    fn hold_from(&self, p: &str) -> usize {
         match p.rfind('<') {
             Some(i) if self.is_placeholder_prefix(&p[i..]) => i,
             _ => p.len(),
