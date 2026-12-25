@@ -1,9 +1,10 @@
 //! 三种处理方式与还原。
 
 use std::collections::HashMap;
+use std::fmt::Write;
 
 use crate::recognizers::Finding;
-use crate::vault::{Vault, placeholder};
+use crate::vault::Vault;
 
 pub enum Action<'a> {
     /// 每个字符替换成 `ch`，字符数不变。
@@ -41,7 +42,9 @@ pub fn redact(text: &str, findings: &[Finding], action: Action<'_>) -> String {
                     *c += 1;
                     *c
                 });
-                out.push_str(&placeholder(&f.entity, n));
+                // Write directly into the output buffer instead of allocating a
+                // temporary placeholder for each finding.
+                write!(&mut out, "<{}_{n}>", f.entity).expect("writing to a String cannot fail");
             }
             Action::Pseudonymize(vault) => out.push_str(&vault.pseudonym(&f.entity, value, text)),
         }
