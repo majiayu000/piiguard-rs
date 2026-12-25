@@ -46,7 +46,7 @@ pub fn redact(text: &str, findings: &[Finding], action: Action<'_>) -> String {
                 // temporary placeholder for each finding.
                 write!(&mut out, "<{}_{n}>", f.entity).expect("writing to a String cannot fail");
             }
-            Action::Pseudonymize(vault) => out.push_str(&vault.pseudonym(&f.entity, value, text)),
+            Action::Pseudonymize(vault) => out.push_str(vault.pseudonym(&f.entity, value, text)),
         }
         cursor = f.end;
     }

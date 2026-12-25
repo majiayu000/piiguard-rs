@@ -58,10 +58,10 @@ impl Vault {
 
     /// 同一 (entity, value) 始终得到同一占位符；新分配时跳过 `avoid` 里已出现的占位符，
     /// 保证原文中字面存在的 `<EMAIL_1>` 不会在还原时被误替换。
-    pub(crate) fn pseudonym(&mut self, entity: &str, value: &str, avoid: &str) -> String {
+    pub(crate) fn pseudonym(&mut self, entity: &str, value: &str, avoid: &str) -> &str {
         let key = (entity.to_string(), value.to_string());
         if let Some(&i) = self.by_value.get(&key) {
-            return self.entries[i].placeholder.clone();
+            return &self.entries[i].placeholder;
         }
         let counter = self.counters.entry(entity.to_string()).or_insert(0);
         let ph = loop {
@@ -71,12 +71,13 @@ impl Vault {
                 break ph;
             }
         };
+        let i = self.entries.len();
         self.insert(VaultEntry {
-            placeholder: ph.clone(),
+            placeholder: ph,
             entity: key.0,
             value: key.1,
         });
-        ph
+        &self.entries[i].placeholder
     }
 
     fn insert(&mut self, e: VaultEntry) {
