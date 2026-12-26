@@ -15,6 +15,12 @@ unsafe impl GlobalAlloc for Alloc {
         }
         unsafe { System.alloc(layout) }
     }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if MEASURE.get() {
+            COUNT.set(COUNT.get() + 1);
+        }
+        unsafe { System.realloc(ptr, layout, size) }
+    }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         unsafe { System.dealloc(ptr, layout) }
     }
@@ -94,4 +100,63 @@ fn new_and_existing_pseudonyms_keep_the_same_vault_and_text_order() {
     }
     assert_eq!(vault.entries()[129].placeholder, "<OTHER_1>");
     assert_eq!(vault.original("<OTHER_1>"), Some("item-1"));
+}
+
+#[test]
+fn borrowed_pseudonym_lookup_reuses_value_keys_across_entities() {
+    let entities = ["TOKEN", "标签", "TOKEN_EXT", ""];
+    let values = ["invented", "合成", "sample_1", "sample_2"];
+    let mut entries = Vec::new();
+    for entity in entities {
+        for (i, value) in values.iter().enumerate() {
+            entries.push(VaultEntry {
+                placeholder: format!("<{entity}_{}>", i + 1),
+                entity: entity.into(),
+                value: (*value).into(),
+            });
+        }
+    }
+    // Imports preserve their entry order and use the last duplicate key.
+    entries.push(VaultEntry {
+        placeholder: "<TOKEN_9>".into(),
+        entity: "TOKEN".into(),
+        value: "invented".into(),
+    });
+    let mut vault = Vault::from(entries.clone());
+    let mut input = String::new();
+    let mut expected = String::new();
+    let mut findings = Vec::new();
+    for i in 0..4096 {
+        let entity = entities[i % entities.len()];
+        let value = values[(i / entities.len()) % values.len()];
+        let start = input.len();
+        input.push_str(value);
+        findings.push(Finding::new(entity, start, input.len(), 1.0));
+        input.push('|');
+        let e = entries
+            .iter()
+            .rev()
+            .find(|e| e.entity == entity && e.value == value)
+            .unwrap();
+        expected.push_str(&e.placeholder);
+        expected.push('|');
+    }
+    COUNT.set(0);
+    MEASURE.set(true);
+    let out = redact(&input, &findings, Action::Pseudonymize(&mut vault));
+    MEASURE.set(false);
+    let count = COUNT.get();
+    eprintln!("borrowed-key allocations={count}");
+    assert_eq!(out, expected);
+    assert_eq!(vault.entries(), entries);
+    assert_eq!(restore(&out, &vault), input);
+    assert!(count <= 16, "allocated {count} times");
+    let out = redact(
+        "fresh",
+        &[Finding::new("TOKEN", 0, 5, 1.0)],
+        Action::Pseudonymize(&mut vault),
+    );
+    assert_eq!(out, "<TOKEN_10>");
+    assert_eq!(restore(&out, &vault), "fresh");
+    assert_eq!(&vault.entries()[..entries.len()], entries);
 }
