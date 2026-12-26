@@ -67,7 +67,10 @@ impl Vault {
         {
             return &self.entries[i].placeholder;
         }
-        let counter = self.counters.entry(entity.to_string()).or_insert(0);
+        let counter = match self.counters.get_mut(entity) {
+            Some(counter) => counter,
+            None => self.counters.entry(entity.to_owned()).or_insert(0),
+        };
         let ph = loop {
             *counter += 1;
             let ph = placeholder(entity, *counter);
@@ -96,8 +99,11 @@ impl Vault {
             .and_then(|p| p.rsplit_once('_'))
             .and_then(|(_, n)| n.parse::<usize>().ok())
             .unwrap_or(0);
-        let counter = self.counters.entry(e.entity.clone()).or_insert(0);
-        *counter = (*counter).max(n);
+        if let Some(counter) = self.counters.get_mut(e.entity.as_str()) {
+            *counter = (*counter).max(n);
+        } else {
+            self.counters.insert(e.entity.clone(), n);
+        }
         self.max_placeholder_len = self.max_placeholder_len.max(e.placeholder.len());
         if let Some(values) = self.by_value.get_mut(e.entity.as_str()) {
             values.insert(e.value.clone(), i);
