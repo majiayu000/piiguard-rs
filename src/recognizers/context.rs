@@ -1,10 +1,24 @@
 //! 上下文判断：正向上下文词看命中前的窗口；负向上下文词只看紧挨在命中前的那个词。
 
+use std::borrow::Cow;
 /// 正向上下文窗口：在命中位置之前最多看这么多个字符。
 const WINDOW_CHARS: usize = 32;
 
 /// 负向上下文：命中前允许跳过的分隔符。
 const SEPARATORS: &[char] = &[' ', '\t', '=', ':', '：', '#', '_', '-', '"', '\''];
+
+// ASCII windows fit in a fixed stack buffer; use the original Unicode
+// lowering for non-ASCII text (including context-sensitive case mappings).
+fn lowercase<'a>(window: &str, scratch: &'a mut [u8; WINDOW_CHARS]) -> Cow<'a, str> {
+    if window.is_ascii() && window.len() <= scratch.len() {
+        let bytes = &mut scratch[..window.len()];
+        bytes.copy_from_slice(window.as_bytes());
+        bytes.make_ascii_lowercase();
+        Cow::Borrowed(std::str::from_utf8(bytes).expect("ASCII remains valid UTF-8"))
+    } else {
+        Cow::Owned(window.to_lowercase())
+    }
+}
 
 /// 命中前 `WINDOW_CHARS` 个字符内是否出现任一词（`words` 已小写）。
 pub(super) fn window_has(text: &str, start: usize, words: &[String]) -> bool {
@@ -17,7 +31,8 @@ pub(super) fn window_has(text: &str, start: usize, words: &[String]) -> bool {
         .rev()
         .nth(WINDOW_CHARS - 1)
         .map_or(0, |(i, _)| i);
-    let window = prefix[from..].to_lowercase();
+    let mut scratch = [0; WINDOW_CHARS];
+    let window = lowercase(&prefix[from..], &mut scratch);
     words.iter().any(|w| window.contains(w.as_str()))
 }
 
@@ -29,7 +44,8 @@ pub(super) fn preceded_by(text: &str, start: usize, words: &[String]) -> bool {
     }
     let prefix = text[..start].trim_end_matches(SEPARATORS);
     let from = prefix.char_indices().rev().nth(15).map_or(0, |(i, _)| i);
-    let tail = prefix[from..].to_lowercase();
+    let mut scratch = [0; WINDOW_CHARS];
+    let tail = lowercase(&prefix[from..], &mut scratch);
     words.iter().any(|w| {
         tail.strip_suffix(w.as_str())
             .is_some_and(|before| !before.ends_with(|c: char| c.is_ascii_alphabetic()))
