@@ -104,6 +104,11 @@ pub(crate) const ID_FIELD_WORDS: &[&str] = &[
 pub(crate) const ID_FIELD_PENALTY: f32 = 0.5;
 
 /// 去掉空格和连字符，供卡号类校验使用。
-pub(crate) fn strip_separators(s: &str) -> String {
-    s.chars().filter(|c| *c != ' ' && *c != '-').collect()
+pub(crate) fn strip_separators(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains([' ', '-']) {
+        std::borrow::Cow::Owned(s.chars().filter(|c| *c != ' ' && *c != '-').collect())
+    } else {
+        // Compact candidates are already in the format required by validators.
+        std::borrow::Cow::Borrowed(s)
+    }
 }
