@@ -110,6 +110,17 @@ impl AnalyzerBuilder {
 
 /// 重叠时保留分数高的；同分保留更长的；再同则保留靠前的。
 fn remove_overlaps(mut raw: Vec<Finding>) -> Vec<Finding> {
+    // A recognizer commonly emits positive-length matches in source order.
+    // These ranges cannot compete, so keep their original positions and
+    // allocation rather than priority-sorting and constructing another Vec.
+    // Empty ranges retain the original priority and insertion semantics.
+    // Do not retain a large backing allocation after threshold/allow filtering.
+    if raw.capacity() <= raw.len().saturating_mul(2)
+        && raw.iter().all(|f| f.start < f.end)
+        && raw.windows(2).all(|pair| pair[0].end <= pair[1].start)
+    {
+        return raw;
+    }
     raw.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
