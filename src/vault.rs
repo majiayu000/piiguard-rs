@@ -18,7 +18,8 @@ pub struct VaultEntry {
 )]
 pub struct Vault {
     entries: Vec<VaultEntry>,
-    by_value: HashMap<(String, String), usize>,
+    // Index by entity first so an existing value can be looked up by borrowed strings.
+    by_value: HashMap<String, HashMap<String, usize>>,
     by_placeholder: HashMap<String, usize>,
     counters: HashMap<String, usize>,
     max_placeholder_len: usize,
@@ -59,8 +60,11 @@ impl Vault {
     /// 同一 (entity, value) 始终得到同一占位符；新分配时跳过 `avoid` 里已出现的占位符，
     /// 保证原文中字面存在的 `<EMAIL_1>` 不会在还原时被误替换。
     pub(crate) fn pseudonym(&mut self, entity: &str, value: &str, avoid: &str) -> &str {
-        let key = (entity.to_string(), value.to_string());
-        if let Some(&i) = self.by_value.get(&key) {
+        if let Some(&i) = self
+            .by_value
+            .get(entity)
+            .and_then(|values| values.get(value))
+        {
             return &self.entries[i].placeholder;
         }
         let counter = self.counters.entry(entity.to_string()).or_insert(0);
@@ -74,8 +78,8 @@ impl Vault {
         let i = self.entries.len();
         self.insert(VaultEntry {
             placeholder: ph,
-            entity: key.0,
-            value: key.1,
+            entity: entity.to_owned(),
+            value: value.to_owned(),
         });
         &self.entries[i].placeholder
     }
@@ -95,7 +99,12 @@ impl Vault {
         let counter = self.counters.entry(e.entity.clone()).or_insert(0);
         *counter = (*counter).max(n);
         self.max_placeholder_len = self.max_placeholder_len.max(e.placeholder.len());
-        self.by_value.insert((e.entity.clone(), e.value.clone()), i);
+        if let Some(values) = self.by_value.get_mut(e.entity.as_str()) {
+            values.insert(e.value.clone(), i);
+        } else {
+            self.by_value
+                .insert(e.entity.clone(), HashMap::from([(e.value.clone(), i)]));
+        }
         self.by_placeholder.insert(e.placeholder.clone(), i);
     }
 }
