@@ -27,6 +27,29 @@ impl<'a> StreamRestorer<'a> {
             self.pending.push_str(&chunk[hold..]);
             return restore(&chunk[..hold], self.vault);
         }
+        // A long literal continuation can complete the held placeholder
+        // without copying its entire suffix into an intermediate buffer.
+        // Keep the general path for further '<' candidates and short tails
+        // that could still be prefixes of longer known placeholders.
+        let max = self.vault.max_placeholder_len();
+        if chunk.len() >= max
+            && !chunk.contains('<')
+            && !self.pending.contains('>')
+            && let Some(close) = chunk.find('>')
+            && close < max.saturating_sub(self.pending.len())
+        {
+            let prefix_len = self.pending.len();
+            self.pending.push_str(&chunk[..=close]);
+            if let Some(value) = self.vault.original(&self.pending) {
+                let rest = &chunk[close + 1..];
+                let mut out = String::with_capacity(value.len() + rest.len());
+                out.push_str(value);
+                out.push_str(rest);
+                self.pending.clear();
+                return out;
+            }
+            self.pending.truncate(prefix_len);
+        }
         self.pending.push_str(chunk);
         let hold = self.hold_from(&self.pending);
         if hold == 0 {
