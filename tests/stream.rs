@@ -70,3 +70,32 @@ proptest! {
         prop_assert_eq!(restore(&redacted, &vault), original);
     }
 }
+
+#[test]
+fn max_length_tails_emit_without_holding_shorter_prefixes() {
+    use piiguard::VaultEntry;
+    let v = Vault::from(vec![
+        VaultEntry {
+            placeholder: "<短_1>".into(),
+            entity: "短".into(),
+            value: "invented-short".into(),
+        },
+        VaultEntry {
+            placeholder: "<LONG_123>".into(),
+            entity: "LONG".into(),
+            value: "invented-long".into(),
+        },
+    ]);
+    let mut r = StreamRestorer::new(&v);
+    assert_eq!(r.push("<LONG_123>"), "invented-long");
+    assert_eq!(r.push("<NOT_A_TAG"), "<NOT_A_TAG");
+    assert_eq!(r.push("<LONG_123"), "");
+    assert_eq!(r.push(">"), "invented-long");
+    assert_eq!(r.push("<短"), "");
+    assert_eq!(r.push("_1>"), "invented-short");
+    assert_eq!(
+        r.push("<unknown much longer tail"),
+        "<unknown much longer tail"
+    );
+    assert_eq!(r.finish(), "");
+}
