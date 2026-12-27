@@ -6,6 +6,8 @@ use super::{Finding, Recognizer};
 /// 校验函数：输入命中的原文，合法时返回基础分，不合法返回 `None`。
 pub type Validator = fn(&str) -> Option<f32>;
 
+type PairRecovery = fn(&Regex, &str, usize, usize) -> Option<(usize, usize)>;
+
 /// 正则 + 校验函数 + 上下文词的通用识别器。内置识别器、拒绝列表、自定义识别器都基于它。
 ///
 /// - 正则若有捕获组，命中区间取第 1 组；否则取整个匹配。
@@ -21,6 +23,7 @@ pub struct PatternRecognizer {
     negative: Vec<String>,
     negative_penalty: f32,
     bounded: bool,
+    pair_recovery: Option<PairRecovery>,
 }
 
 impl PatternRecognizer {
@@ -35,6 +38,7 @@ impl PatternRecognizer {
             negative: Vec::new(),
             negative_penalty: 0.0,
             bounded: true,
+            pair_recovery: None,
         })
     }
 
@@ -65,6 +69,13 @@ impl PatternRecognizer {
         self
     }
 
+    /// Optionally recover a unique pair of validated candidates from a
+    /// rejected greedy match. Ordinary pattern recognizers are unchanged.
+    pub(super) fn pair_recovery(mut self, recover: PairRecovery) -> Self {
+        self.pair_recovery = Some(recover);
+        self
+    }
+
     fn boundary_ok(&self, text: &str, start: usize, end: usize) -> bool {
         if !self.bounded {
             return true;
@@ -75,14 +86,14 @@ impl PatternRecognizer {
             && !after.is_some_and(|c| c.is_ascii_alphanumeric())
     }
 
-    fn push(&self, text: &str, start: usize, end: usize, out: &mut Vec<Finding>) {
+    fn push(&self, text: &str, start: usize, end: usize, out: &mut Vec<Finding>) -> bool {
         if start == end || !self.boundary_ok(text, start, end) {
-            return;
+            return false;
         }
         let base = match self.validator {
             Some(f) => match f(&text[start..end]) {
                 Some(s) => s,
-                None => return,
+                None => return false,
             },
             None => self.score,
         };
@@ -94,6 +105,7 @@ impl PatternRecognizer {
             score -= self.negative_penalty;
         }
         out.push(Finding::new(self.entity.as_str(), start, end, score));
+        true
     }
 }
 
@@ -110,8 +122,20 @@ impl Recognizer for PatternRecognizer {
                 }
             }
         } else {
+            let mut consumed = 0;
             for m in self.regex.find_iter(text) {
-                self.push(text, m.start(), m.end(), out);
+                if m.start() < consumed {
+                    continue;
+                }
+                if !self.push(text, m.start(), m.end(), out)
+                    && let Some(recover) = self.pair_recovery
+                    && let Some((split, end)) = recover(&self.regex, text, m.start(), m.end())
+                    && self.boundary_ok(text, m.start(), end)
+                {
+                    self.push(text, m.start(), split, out);
+                    self.push(text, split + 1, end, out);
+                    consumed = end;
+                }
             }
         }
     }
