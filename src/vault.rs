@@ -1,6 +1,7 @@
 //! 内存映射表：占位符 `<ENTITY_n>` ↔ 原值。不做持久化；CLI 通过 serde 存成 JSON 文件。
 
 use std::collections::HashMap;
+use std::fmt::Write;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -71,13 +72,15 @@ impl Vault {
             Some(counter) => counter,
             None => self.counters.entry(entity.to_owned()).or_insert(0),
         };
-        let ph = loop {
+        *counter += 1;
+        let mut ph = placeholder(entity, *counter);
+        while avoid.contains(&ph) {
             *counter += 1;
-            let ph = placeholder(entity, *counter);
-            if !avoid.contains(&ph) {
-                break ph;
-            }
-        };
+            // A document containing existing literal placeholders can occupy
+            // many consecutive numbers. Reuse the rejected candidate buffer.
+            ph.clear();
+            write!(&mut ph, "<{entity}_{}>", *counter).expect("writing to a String cannot fail");
+        }
         let i = self.entries.len();
         self.insert(VaultEntry {
             placeholder: ph,
