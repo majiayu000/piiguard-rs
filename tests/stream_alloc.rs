@@ -74,3 +74,55 @@ fn all_utf8_chunk_boundaries_preserve_output() {
         }
     }
 }
+
+#[test]
+fn fragmented_prefixes_keep_the_pending_allocation() {
+    let entity = "SYNTHETIC";
+    let placeholder = format!("<{entity}_12345>");
+    let vault = Vault::from(vec![VaultEntry {
+        placeholder: placeholder.clone(),
+        entity: entity.into(),
+        value: "invented".into(),
+    }]);
+    let iterations = 1024;
+    let mut stream = StreamRestorer::new(&vault);
+    BYTES.set(0);
+    MEASURE.set(true);
+    for _ in 0..iterations {
+        for i in 0..placeholder.len() {
+            let out = stream.push(&placeholder[i..i + 1]);
+            if i + 1 == placeholder.len() {
+                assert_eq!(out, "invented");
+            } else {
+                assert_eq!(out, "");
+                assert_eq!(stream.push(""), "");
+            }
+        }
+    }
+    MEASURE.set(false);
+    let bytes = BYTES.get();
+    eprintln!("fragmented-prefix allocated bytes={bytes}");
+    assert!(bytes <= iterations * 128, "allocated {bytes} bytes");
+    assert_eq!(stream.finish(), "");
+}
+
+#[test]
+fn fragmented_unicode_prefixes_emit_only_after_resolving() {
+    let vault = Vault::from(vec![VaultEntry {
+        placeholder: "<短_1>".into(),
+        entity: "短".into(),
+        value: "invented".into(),
+    }]);
+    let mut stream = StreamRestorer::new(&vault);
+    assert_eq!(stream.push("左 <"), "左 ");
+    assert_eq!(stream.push("短"), "");
+    assert_eq!(stream.push("_"), "");
+    assert_eq!(stream.push(""), "");
+    assert_eq!(stream.push("1"), "");
+    assert_eq!(stream.push("> 右"), "invented 右");
+    assert_eq!(stream.push("<短"), "");
+    assert_eq!(stream.push("_9"), "<短_9");
+    assert_eq!(stream.push(">"), ">");
+    assert_eq!(stream.push("<短"), "");
+    assert_eq!(stream.finish(), "<短");
+}
