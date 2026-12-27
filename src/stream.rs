@@ -49,6 +49,11 @@ impl<'a> StreamRestorer<'a> {
     }
 
     fn is_placeholder_prefix(&self, tail: &str) -> bool {
+        // A true prefix must be shorter than at least one known placeholder.
+        // Complete or overlong tails cannot match even in a large vault.
+        if tail.len() >= self.vault.max_placeholder_len() {
+            return false;
+        }
         self.vault
             .entries()
             .iter()
