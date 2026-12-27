@@ -57,26 +57,47 @@ pub fn redact(text: &str, findings: &[Finding], action: Action<'_>) -> String {
 /// 把 `vault` 中已知的占位符换回原值；未知的 `<...>` 原样保留。
 pub fn restore(text: &str, vault: &Vault) -> String {
     let max = vault.max_placeholder_len();
+    if max == 0 {
+        return text.to_owned();
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(lt) = rest.find('<') {
         out.push_str(&rest[..lt]);
         let tail = &rest[lt..];
-        let hit = tail
-            .char_indices()
-            .take_while(|(i, _)| *i < max)
-            .find(|(_, c)| *c == '>')
-            .and_then(|(gt, _)| vault.original(&tail[..=gt]).map(|v| (gt, v)));
-        match hit {
-            Some((gt, v)) => {
-                out.push_str(v);
-                rest = &tail[gt + 1..];
-            }
-            None => {
-                out.push('<');
-                rest = &tail[1..];
-            }
+        // All openers before the first closer share that same candidate
+        // endpoint. Find it once instead of scanning the same long suffix
+        // again for every '<'. An unterminated tail is entirely literal.
+        let Some(gt) = tail.find('>') else {
+            out.push_str(tail);
+            return out;
+        };
+        let segment = &tail[..=gt];
+        if segment.len() <= max
+            && let Some(value) = vault.original(segment)
+        {
+            out.push_str(value);
+            rest = &tail[gt + 1..];
+            continue;
         }
+        // Earlier openers cannot yield any known placeholder, even when the
+        // vault contains long custom labels. Keep the slice on a UTF-8 boundary.
+        let mut start = segment.len().saturating_sub(max).max(1);
+        while !segment.is_char_boundary(start) {
+            start += 1;
+        }
+        let hit = segment[start..].match_indices('<').find_map(|(offset, _)| {
+            let i = start + offset;
+            vault.original(&segment[i..]).map(|value| (i, value))
+        });
+        match hit {
+            Some((i, value)) => {
+                out.push_str(&segment[..i]);
+                out.push_str(value);
+            }
+            None => out.push_str(segment),
+        }
+        rest = &tail[gt + 1..];
     }
     out.push_str(rest);
     out
