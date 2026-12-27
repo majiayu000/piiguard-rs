@@ -29,6 +29,11 @@ impl<'a> StreamRestorer<'a> {
         }
         self.pending.push_str(chunk);
         let hold = self.hold_from(&self.pending);
+        if hold == 0 {
+            // The entire buffer is still a known placeholder prefix. Keep
+            // its allocation rather than copying it into a new tail.
+            return String::new();
+        }
         let tail = self.pending.split_off(hold);
         let out = restore(&self.pending, self.vault);
         self.pending = tail;
