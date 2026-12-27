@@ -14,8 +14,8 @@ pub struct VaultEntry {
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(
     feature = "serde",
-    derive(serde::Serialize, serde::Deserialize),
-    serde(from = "Vec<VaultEntry>", into = "Vec<VaultEntry>")
+    derive(serde::Deserialize),
+    serde(from = "Vec<VaultEntry>")
 )]
 pub struct Vault {
     entries: Vec<VaultEntry>,
@@ -115,6 +115,19 @@ impl Vault {
                 .insert(e.entity.clone(), HashMap::from([(e.value.clone(), i)]));
         }
         self.by_placeholder.insert(e.placeholder.clone(), i);
+    }
+}
+
+// The wire format is the ordered entry sequence. Serialize it by reference
+// instead of cloning the vault (including its internal lookup tables) to
+// convert it into an owned Vec.
+#[cfg(feature = "serde")]
+impl serde::Serialize for Vault {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.entries.serialize(serializer)
     }
 }
 
