@@ -43,9 +43,64 @@ fn validate(s: &str) -> Option<f32> {
     (issuer_ok(&d) && luhn_valid(&d)).then_some(0.7)
 }
 
+fn recover_adjacent_card_pair(
+    regex: &regex::Regex,
+    text: &str,
+    start: usize,
+    matched_end: usize,
+) -> Option<(usize, usize)> {
+    // Only consider the complete digit/group-separator run, not an arbitrary
+    // valid-looking fragment of a longer run. A 19-digit formatted card
+    // occupies at most 23 bytes (plus one delimiter for the pair).
+    const MAX_PAIR_BYTES: usize = 2 * 23 + 1;
+    if !text[start..matched_end].contains([' ', '-']) {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    if start >= 2 && bytes[start - 2].is_ascii_digit() && matches!(bytes[start - 1], b' ' | b'-') {
+        return None;
+    }
+    let mut end = start;
+    while let Some(&b) = bytes.get(end) {
+        if b.is_ascii_digit()
+            || (matches!(b, b' ' | b'-') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit))
+        {
+            end += 1;
+            if end - start > MAX_PAIR_BYTES {
+                return None;
+            }
+        } else {
+            break;
+        }
+    }
+    let run = &text[start..end];
+    if run.bytes().filter(u8::is_ascii_digit).count() < 26 {
+        return None;
+    }
+    let valid = |value: &str| {
+        regex
+            .find(value)
+            .is_some_and(|m| m.start() == 0 && m.end() == value.len())
+            && validate(value).is_some()
+    };
+    let mut partition = None;
+    for (i, _) in run.match_indices(' ') {
+        let left = &run[..i];
+        if !left.contains([' ', '-']) || !valid(left) || !valid(&run[i + 1..]) {
+            continue;
+        }
+        if partition.is_some() {
+            return None;
+        }
+        partition = Some((start + i, end));
+    }
+    partition
+}
+
 pub fn recognizer() -> Result<PatternRecognizer, regex::Error> {
     Ok(PatternRecognizer::new("CREDIT_CARD", CARD_PATTERN, 0.7)?
         .validator(validate)
+        .pair_recovery(recover_adjacent_card_pair)
         .context(CONTEXT, 0.25)
         .negative_context(ID_FIELD_WORDS, ID_FIELD_PENALTY))
 }
