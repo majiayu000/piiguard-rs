@@ -24,6 +24,7 @@ pub struct Vault {
     by_placeholder: HashMap<String, usize>,
     counters: HashMap<String, usize>,
     max_placeholder_len: usize,
+    max_nested_placeholder_len: usize,
 }
 
 pub(crate) fn placeholder(entity: &str, n: usize) -> String {
@@ -56,6 +57,10 @@ impl Vault {
 
     pub(crate) fn max_placeholder_len(&self) -> usize {
         self.max_placeholder_len
+    }
+
+    pub(crate) fn max_nested_placeholder_len(&self) -> usize {
+        self.max_nested_placeholder_len
     }
 
     /// 同一 (entity, value) 始终得到同一占位符；新分配时跳过 `avoid` 里已出现的占位符，
@@ -108,6 +113,15 @@ impl Vault {
             self.counters.insert(e.entity.clone(), n);
         }
         self.max_placeholder_len = self.max_placeholder_len.max(e.placeholder.len());
+        if let Some(tail) = e.placeholder.strip_prefix('<')
+            && tail
+                .split('>')
+                .next()
+                .is_some_and(|prefix| prefix.contains('<'))
+        {
+            self.max_nested_placeholder_len =
+                self.max_nested_placeholder_len.max(e.placeholder.len());
+        }
         if let Some(values) = self.by_value.get_mut(e.entity.as_str()) {
             values.insert(e.value.clone(), i);
         } else {

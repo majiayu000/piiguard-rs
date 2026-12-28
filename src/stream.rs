@@ -68,18 +68,42 @@ impl<'a> StreamRestorer<'a> {
         restore(&self.pending, self.vault)
     }
 
-    /// 需要扣住的起点：最后一个 `<` 起的尾巴恰好是某个已知占位符的真前缀时才扣住。
+    /// 扣住尚未闭合的已知占位符前缀；嵌套开括号的导入映射也遵循首次闭合规则。
     fn hold_from(&self, p: &str) -> usize {
-        match p.rfind('<') {
-            Some(i) if self.is_placeholder_prefix(&p[i..]) => i,
-            _ => p.len(),
+        let Some(last) = p.rfind('<') else {
+            return p.len();
+        };
+        // Ordinary placeholders need only the last opener. Imported mappings
+        // with another '<' can match an earlier opener before the first closer.
+        let max_nested = self.vault.max_nested_placeholder_len();
+        if max_nested > 0 {
+            let mut start = p.len().saturating_sub(max_nested - 1);
+            while !p.is_char_boundary(start) {
+                start += 1;
+            }
+            if let Some(close) = p[start..].rfind('>') {
+                start += close + 1;
+            }
+            if start < last {
+                for (offset, _) in p[start..last].match_indices('<') {
+                    let i = start + offset;
+                    if self.is_placeholder_prefix(&p[i..]) {
+                        return i;
+                    }
+                }
+            }
+        }
+        if self.is_placeholder_prefix(&p[last..]) {
+            last
+        } else {
+            p.len()
         }
     }
 
     fn is_placeholder_prefix(&self, tail: &str) -> bool {
         // A true prefix must be shorter than at least one known placeholder.
         // Complete or overlong tails cannot match even in a large vault.
-        if tail.len() >= self.vault.max_placeholder_len() {
+        if tail.len() >= self.vault.max_placeholder_len() || tail.contains('>') {
             return false;
         }
         self.vault
